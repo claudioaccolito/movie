@@ -1,0 +1,11 @@
+{
+  "name": "Rullino",
+  "short_name": "Rullino",
+  "description": "Foto e video diventano un filmato MP4, tutto nel browser.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#151215",
+  "theme_color": "#151215",
+  "lang": "it",
+  "icons": [{ "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
