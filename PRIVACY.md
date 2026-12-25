@@ -33,7 +33,7 @@ Ogni invio viene registrato nel *Registro degli invii* della sessione.
 
 ## Garanzie tecniche
 - **Content-Security-Policy restrittiva:** script, stili e font arrivano solo dal sito stesso. Le connessioni sono permesse solo verso `localhost`, `127.0.0.1`, `api.anthropic.com`, `api.openai.com` e `openrouter.ai`. Ogni altro host è bloccato dal browser.
-- **Niente risorse di terzi:** nessun CDN, nessun Google Fonts, nessuna statistica, nessun cookie. Le librerie (Mediabunny) e i font sono inclusi nel repository.
+- **Niente risorse di terzi:** nessun CDN, nessun Google Fonts, nessuna statistica, nessun cookie. Le librerie (Mediabunny, libheif) e i font sono inclusi nel repository.
 - **`referrer` disattivato:** le richieste non rivelano da quale pagina partono.
 - **Chiavi API:** stanno in memoria. Solo se spunti «Ricorda le chiavi» vengono salvate in `localStorage` su quel dispositivo.
 - **Miniature senza metadati:** sono ridisegnate su canvas e riesportate in JPEG, quindi l'EXIF originale (GPS, modello, data esatta) non viene copiato.

@@ -3,13 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: http://localhost:* http://127.0.0.1:* https://api.anthropic.com https://api.openai.com https://openrouter.ai; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: http://localhost:* http://127.0.0.1:* https://api.anthropic.com https://api.openai.com https://openrouter.ai; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#151215">
-<title>Rullino · video ricordo automatico</title>
+<meta name="theme-color" content="#f4efe7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#120e12" media="(prefers-color-scheme: dark)">
+<title>Rullino · le tue foto diventano un film</title>
 <meta name="description" content="Trasforma foto e video in un filmato MP4 montato in ordine cronologico, con musica e titoli. Tutto nel browser: i file non lasciano il dispositivo.">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="vendor/fonts/syne-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -17,152 +19,228 @@
 
 <header class="top">
   <a class="brand" href="./" aria-label="Rullino, pagina iniziale">
-    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="currentColor"/><circle cx="16" cy="16" r="4" fill="var(--bg)"/><circle cx="16" cy="7.5" r="2.6" fill="var(--bg)"/><circle cx="16" cy="24.5" r="2.6" fill="var(--bg)"/><circle cx="7.5" cy="16" r="2.6" fill="var(--bg)"/><circle cx="24.5" cy="16" r="2.6" fill="var(--bg)"/></svg>
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="currentColor"/><g fill="var(--paper)"><circle cx="16" cy="16" r="4"/><circle cx="16" cy="7.2" r="2.8"/><circle cx="16" cy="24.8" r="2.8"/><circle cx="7.2" cy="16" r="2.8"/><circle cx="24.8" cy="16" r="2.8"/></g></svg>
     <span>rullino</span>
   </a>
-  <button class="ai-chip" id="aiChip" data-level="off" aria-haspopup="dialog" aria-controls="privacyDlg">
+  <button class="ai-chip" id="aiChip" data-level="off" aria-haspopup="dialog">
     <i aria-hidden="true"></i><span id="aiChipText">AI spenta · tutto sul dispositivo</span>
   </button>
-  <button class="ghost" id="bPrivacy" aria-haspopup="dialog">Privacy</button>
+  <button class="ghost small hide-m" id="bPrivacy" aria-haspopup="dialog">Privacy</button>
 </header>
 
 <main id="main">
-  <!-- stato vuoto -->
-  <section class="empty" id="empty">
-    <div class="empty-copy">
-      <h1>Svuota il rullino,<br>riempi un film.</h1>
-      <p>Scegli foto e video: Rullino li mette in ordine di scatto, li fa muovere, li monta a tempo di musica e ti restituisce un MP4 pronto da condividere.</p>
-      <ul class="promise">
-        <li><b>Resta tutto qui.</b> I file vengono letti dal browser e non vengono mai caricati su un server.</li>
-        <li><b>AI solo se la scegli tu.</b> Spenta di base; quando la accendi vedi sempre quale lavora e cosa riceve.</li>
-      </ul>
-      <div class="cta">
-        <button class="main big" id="bPick">Scegli foto e video</button>
-        <span class="hint" id="dropHint">oppure trascinali qui</span>
+  <!-- ======== pagina iniziale ======== -->
+  <div id="home">
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>Le tue foto,<br><em>montate</em> come un film.</h1>
+        <p class="lead">Scegli foto e video. Rullino li mette in ordine di scatto, scarta i mossi e i doppioni, li fa muovere a tempo di musica e ti consegna un MP4 pronto da condividere.</p>
+        <div class="cta">
+          <button class="main big" id="bPick">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Scegli foto e video
+          </button>
+          <span class="hint" id="dropHint">oppure trascinali in questa pagina</span>
+        </div>
+        <ul class="trust">
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>I file restano sul dispositivo</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Anche HEIC, MOV e video 4K</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Pronto in un minuto o due</li>
+        </ul>
       </div>
-    </div>
-    <div class="reel" aria-hidden="true">
-      <div class="strip"><span></span><span></span><span></span><span></span><span></span></div>
-      <div class="strip s2"><span></span><span></span><span></span><span></span><span></span></div>
-    </div>
-  </section>
+      <div class="hero-art">
+        <figure class="screen">
+          <canvas id="demo" width="960" height="540" aria-label="Esempio di video montato da Rullino"></canvas>
+          <figcaption>Montato adesso, nel tuo browser, con scene di esempio</figcaption>
+        </figure>
+      </div>
+    </section>
 
-  <!-- editor -->
+    <section class="how" aria-labelledby="howT">
+      <h2 id="howT">Tre gesti, zero montaggio</h2>
+      <div class="steps">
+        <article>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="12" width="28" height="22" rx="3"/><rect x="14" y="18" width="28" height="22" rx="3" class="fill"/><circle cx="23" cy="26" r="3"/><path d="M14 38l9-8 6 5 5-4 8 7"/></svg>
+          <h3>Scegli i ricordi</h3>
+          <p>Dalla galleria del telefono o da una cartella. La data di scatto mette tutto in fila da sola.</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="14" width="40" height="20" rx="2"/><path d="M4 19h40M4 29h40"/><rect x="10" y="19" width="8" height="10" class="fill"/><rect x="22" y="19" width="8" height="10"/><rect x="34" y="19" width="6" height="10"/></svg>
+          <h3>Rullino monta</h3>
+          <p>Zoom lenti sul soggetto, transizioni, un cartello per ogni giorno e una colonna sonora composta su misura.</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 8v22M15 21l9 9 9-9"/><path d="M8 32v6a2 2 0 0 0 2 2h28a2 2 0 0 0 2-2v-6" /></svg>
+          <h3>Scarica e condividi</h3>
+          <p>Un MP4 in 16:9, 9:16 per le storie o quadrato, fino a 1080p. Dal telefono lo mandi dove vuoi.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="showcase" aria-labelledby="styT">
+      <h2 id="styT">Quattro modi di raccontare</h2>
+      <div class="show-grid">
+        <figure><canvas data-style="cinema" width="480" height="270"></canvas><figcaption><b>Cinema</b> bande nere, dissolvenze, titoli in corsivo</figcaption></figure>
+        <figure><canvas data-style="dinamico" width="480" height="270"></canvas><figcaption><b>Ritmo</b> tagli veloci e scorrimenti a tempo</figcaption></figure>
+        <figure><canvas data-style="ricordi" width="480" height="270"></canvas><figcaption><b>Album</b> foto con cornice su sfondo sfocato</figcaption></figure>
+        <figure><canvas data-style="super8" width="480" height="270"></canvas><figcaption><b>Super 8</b> grana, toni caldi e data in sovrimpressione</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="vault" aria-labelledby="vaultT">
+      <div class="vault-in">
+        <h2 id="vaultT">I tuoi ricordi restano tuoi</h2>
+        <div class="vault-grid">
+          <p><b>Niente upload.</b> Il browser legge i file e codifica il video sul tuo dispositivo. Nessun server li riceve.</p>
+          <p><b>AI solo se la accendi.</b> Locale sul tuo computer o esterna: l'etichetta in alto dice sempre quale, e prima di ogni invio vedi cosa parte.</p>
+          <p><b>Nessun tracciamento.</b> Niente cookie, statistiche o font di terzi. Il codice è aperto e verificabile.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span>Rullino · software libero</span>
+      <a href="https://github.com/claudioaccolito/movie">Codice sorgente</a>
+      <a href="https://github.com/claudioaccolito/movie/blob/main/PRIVACY.md">Privacy</a>
+      <a href="https://github.com/claudioaccolito/movie/blob/main/docs/AI.md">Configurare l'AI</a>
+    </footer>
+  </div>
+
+  <!-- ======== editor ======== -->
   <section class="editor" id="editor" hidden>
-    <div class="stage-col">
+    <div class="darkroom">
       <div class="viewer">
-      <div class="stage" id="stage">
-        <canvas id="cv" width="1280" height="720" aria-label="Anteprima del video"></canvas>
-        <video id="out" controls playsinline hidden></video>
-      </div>
-      <div class="transport">
-        <button class="round" id="bPlay" aria-label="Riproduci anteprima"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M7 4l13 8-13 8z"/></svg></button>
-        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Posizione nell'anteprima">
-        <span class="time" id="time">0:00 / 0:00</span>
-      </div>
+        <div class="stage-wrap">
+          <canvas id="amb" class="amb" width="32" height="18" aria-hidden="true"></canvas>
+          <div class="stage" id="stage">
+            <canvas id="cv" width="960" height="540" aria-label="Anteprima del video"></canvas>
+          </div>
+        </div>
+        <div class="transport">
+          <button class="play" id="bPlay" aria-label="Riproduci anteprima"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5l11 7-11 7z"/></svg></button>
+          <div class="scrub">
+            <div class="marks" id="marks" aria-hidden="true"></div>
+            <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Posizione nell'anteprima">
+          </div>
+          <span class="time" id="time">0:00 / 0:00</span>
+        </div>
       </div>
       <div class="film" id="film" aria-label="Sequenza in ordine cronologico"></div>
       <div class="film-meta">
         <span id="count"></span>
-        <button class="ghost small" id="bAdd">+ Aggiungi</button>
-        <button class="ghost small" id="bClear">Svuota</button>
+        <button class="dark-btn" id="bAdd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Aggiungi</button>
+        <button class="dark-btn" id="bClear">Ricomincia</button>
       </div>
+      <p class="film-tip">Tocca uno scatto per vederlo nell'anteprima, il cerchio in alto per toglierlo o rimetterlo nel film.</p>
     </div>
 
-    <div class="panel">
+    <aside class="panel">
       <nav class="tabs" role="tablist" aria-label="Impostazioni">
-        <button role="tab" id="t-stile" aria-controls="p-stile" aria-selected="true">Stile</button>
-        <button role="tab" id="t-musica" aria-controls="p-musica" aria-selected="false">Musica</button>
-        <button role="tab" id="t-regia" aria-controls="p-regia" aria-selected="false">Regia AI</button>
-        <button role="tab" id="t-esporta" aria-controls="p-esporta" aria-selected="false">Esporta</button>
+        <button role="tab" id="t-stile" aria-controls="p-stile" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg><span>Stile</span></button>
+        <button role="tab" id="t-musica" aria-controls="p-musica" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg><span>Musica</span></button>
+        <button role="tab" id="t-regia" aria-controls="p-regia" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L15 9M15 9l2-5 1 3 3 1-5 2z"/></svg><span>Regia AI</span></button>
+        <button role="tab" id="t-formato" aria-controls="p-formato" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M17 10v4"/></svg><span>Formato</span></button>
       </nav>
 
+      <div class="panes">
       <div class="pane" role="tabpanel" id="p-stile" aria-labelledby="t-stile">
-        <h2>Che film vuoi?</h2>
-        <div class="cards3" role="radiogroup" aria-label="Stile">
-          <label class="card"><input type="radio" name="style" value="cinema" checked><b>Cinema</b><small>Bande nere, zoom lenti, dissolvenze</small></label>
-          <label class="card"><input type="radio" name="style" value="dinamico"><b>Ritmo</b><small>Tagli veloci, scorrimenti, energia</small></label>
-          <label class="card"><input type="radio" name="style" value="ricordi"><b>Album</b><small>Foto con cornice su sfondo sfocato</small></label>
+        <div class="styles" role="radiogroup" aria-label="Stile del video">
+          <label class="sty"><input type="radio" name="style" value="cinema" checked><canvas data-style="cinema" width="320" height="180"></canvas><b>Cinema</b></label>
+          <label class="sty"><input type="radio" name="style" value="dinamico"><canvas data-style="dinamico" width="320" height="180"></canvas><b>Ritmo</b></label>
+          <label class="sty"><input type="radio" name="style" value="ricordi"><canvas data-style="ricordi" width="320" height="180"></canvas><b>Album</b></label>
+          <label class="sty"><input type="radio" name="style" value="super8"><canvas data-style="super8" width="320" height="180"></canvas><b>Super 8</b></label>
         </div>
-        <label>Titolo<input type="text" id="title" placeholder="Il nostro viaggio" maxlength="60"></label>
-        <label>Sottotitolo<input type="text" id="subtitle" placeholder="date automatiche" maxlength="60"></label>
+        <label class="field">Titolo<input type="text" id="title" placeholder="Il nostro viaggio" maxlength="60"></label>
+        <label class="field">Sottotitolo<input type="text" id="subtitle" placeholder="date automatiche" maxlength="60"></label>
         <div class="two">
-          <label>Ogni foto: <b id="durV">3,5</b> s<input type="range" id="dur" min="1.5" max="8" step="0.5" value="3.5"></label>
-          <label>Ogni video, max: <b id="clipV">6</b> s<input type="range" id="clip" min="2" max="30" step="1" value="6"></label>
+          <label class="field">Ogni foto <output id="durV">3,5 s</output><input type="range" id="dur" min="1.5" max="8" step="0.5" value="3.5"></label>
+          <label class="field">Video al massimo <output id="clipV">6 s</output><input type="range" id="clip" min="2" max="30" step="1" value="6"></label>
         </div>
-        <label>Durata totale
-          <select id="target"><option value="0">Usa tutti i file inclusi</option><option value="30">Circa 30 secondi</option><option value="60">Circa 1 minuto</option><option value="90">Circa 1 minuto e mezzo</option><option value="180">Circa 3 minuti</option></select>
+        <label class="field">Durata del film
+          <select id="target"><option value="0">Tutti gli scatti scelti</option><option value="30">Circa 30 secondi</option><option value="60">Circa 1 minuto</option><option value="90">Circa 1 minuto e mezzo</option><option value="180">Circa 3 minuti</option></select>
         </label>
-        <label class="check"><input type="checkbox" id="skipBad" checked> Escludi foto mosse e doppioni <small>(analisi sul dispositivo)</small></label>
-        <label class="check"><input type="checkbox" id="dayCards" checked> Data e didascalia a ogni nuovo giorno</label>
+        <label class="switch"><input type="checkbox" id="skipBad" checked><span></span>Lascia fuori mossi e doppioni<small>analisi sul dispositivo</small></label>
+        <label class="switch"><input type="checkbox" id="dayCards" checked><span></span>Data e didascalia a ogni nuovo giorno</label>
         <div id="days"></div>
       </div>
 
       <div class="pane" role="tabpanel" id="p-musica" aria-labelledby="t-musica" hidden>
-        <h2>Colonna sonora</h2>
-        <div class="cards3" role="radiogroup" aria-label="Musica">
-          <label class="card"><input type="radio" name="music" value="gen" checked><b>Composta qui</b><small>Sintetizzata nel browser, senza diritti</small></label>
-          <label class="card"><input type="radio" name="music" value="file"><b>Il mio brano</b><small>MP3, WAV, M4A dal dispositivo</small></label>
-          <label class="card"><input type="radio" name="music" value="none"><b>Silenzio</b><small>Solo l'audio dei video</small></label>
+        <div class="seg" role="radiogroup" aria-label="Fonte della musica">
+          <label><input type="radio" name="music" value="gen" checked><span>Composta qui</span></label>
+          <label><input type="radio" name="music" value="file"><span>Il mio brano</span></label>
+          <label><input type="radio" name="music" value="none"><span>Nessuna</span></label>
         </div>
         <div id="genRow">
-          <label>Atmosfera
-            <select id="mood"><option value="allegro">Allegra</option><option value="calmo">Calma</option><option value="nostalgico">Nostalgica</option><option value="epico">Epica</option></select>
-          </label>
-          <button class="ghost small" id="bListen">Ascolta 8 secondi</button>
+          <div class="moods" role="radiogroup" aria-label="Atmosfera">
+            <label class="mood m-allegro"><input type="radio" name="mood" value="allegro" checked><i></i><b>Allegra</b><small>112 BPM</small></label>
+            <label class="mood m-calmo"><input type="radio" name="mood" value="calmo"><i></i><b>Calma</b><small>80 BPM</small></label>
+            <label class="mood m-nostalgico"><input type="radio" name="mood" value="nostalgico"><i></i><b>Nostalgica</b><small>88 BPM</small></label>
+            <label class="mood m-epico"><input type="radio" name="mood" value="epico"><i></i><b>Epica</b><small>96 BPM</small></label>
+          </div>
+          <button class="ghost small" id="bListen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>Ascolta 8 secondi</button>
+          <p class="note">Musica sintetizzata nel browser ogni volta: niente diritti d'autore, niente download.</p>
         </div>
         <div id="fileRow" hidden>
-          <label>Brano<input type="file" id="musicFile" accept="audio/*"></label>
-          <p class="note" id="musicName"></p>
+          <label class="drop-audio"><input type="file" id="musicFile" accept="audio/*"><span id="musicName">Scegli un brano (MP3, WAV, M4A)</span></label>
         </div>
-        <label class="check"><input type="checkbox" id="beat" checked> Cambia foto a tempo di musica</label>
-        <label class="check"><input type="checkbox" id="vidAudio" checked> Tieni l'audio originale dei video</label>
-        <label>Volume dei video rispetto alla musica<input type="range" id="duck" min="0" max="1" step="0.05" value="0.75"></label>
+        <label class="switch"><input type="checkbox" id="beat" checked><span></span>Cambia scatto a tempo di musica</label>
+        <label class="switch"><input type="checkbox" id="vidAudio" checked><span></span>Tieni l'audio dei video</label>
+        <label class="field">Voce dei video rispetto alla musica<input type="range" id="duck" min="0" max="1" step="0.05" value="0.75"></label>
       </div>
 
       <div class="pane" role="tabpanel" id="p-regia" aria-labelledby="t-regia" hidden>
-        <h2>Chi fa la regia?</h2>
-        <p class="note">L'AI guarda alcune miniature e scrive titolo, didascalie, sceglie la musica, gli scatti migliori e dove zoomare. Puoi sempre correggere tutto.</p>
+        <p class="note">L'AI guarda alcune miniature e scrive titolo e didascalie, sceglie l'atmosfera, vota gli scatti e trova il soggetto da inquadrare. Puoi correggere tutto.</p>
         <div class="providers" role="radiogroup" aria-label="Fornitore AI" id="providers"></div>
         <div id="provCfg"></div>
         <button class="main wide" id="bAI" disabled>Chiedi la regia</button>
         <p class="note" id="aiNote" aria-live="polite"></p>
       </div>
 
-      <div class="pane" role="tabpanel" id="p-esporta" aria-labelledby="t-esporta" hidden>
-        <h2>Esporta</h2>
-        <div class="cards3" role="radiogroup" aria-label="Formato">
-          <label class="card"><input type="radio" name="fmt" value="16:9" checked><i class="ar w"></i><b>16:9</b><small>TV, YouTube</small></label>
-          <label class="card"><input type="radio" name="fmt" value="9:16"><i class="ar t"></i><b>9:16</b><small>Storie, Reels</small></label>
-          <label class="card"><input type="radio" name="fmt" value="1:1"><i class="ar s"></i><b>1:1</b><small>Post quadrato</small></label>
+      <div class="pane" role="tabpanel" id="p-formato" aria-labelledby="t-formato" hidden>
+        <div class="formats" role="radiogroup" aria-label="Formato">
+          <label class="fmt"><input type="radio" name="fmt" value="16:9" checked><i class="ar w"></i><b>16:9</b><small>TV, YouTube</small></label>
+          <label class="fmt"><input type="radio" name="fmt" value="9:16"><i class="ar t"></i><b>9:16</b><small>Storie, Reels</small></label>
+          <label class="fmt"><input type="radio" name="fmt" value="1:1"><i class="ar s"></i><b>1:1</b><small>Post</small></label>
         </div>
         <div class="two">
-          <label>Qualità<select id="res"><option value="720">720p · veloce</option><option value="1080" selected>1080p · nitido</option></select></label>
-          <label>Codec<select id="codec"><option value="avc">H.264 · si apre ovunque</option><option value="av1">AV1 · file più leggero</option><option value="av2" disabled>AV2 · non ancora nei browser</option></select></label>
+          <label class="field">Qualità<select id="res"><option value="720">720p · più veloce</option><option value="1080" selected>1080p · nitido</option></select></label>
+          <label class="field">Codec<select id="codec"><option value="avc">H.264 · si apre ovunque</option><option value="av1">AV1 · più leggero</option><option value="av2" disabled>AV2 · non ancora nei browser</option></select></label>
         </div>
         <p class="note" id="codecNote"></p>
-        <button class="main wide big" id="bMake">Crea il video</button>
-        <div class="result" id="result" hidden>
-          <p id="resultInfo"></p>
-          <div class="row">
-            <a class="btn main" id="bDownload" download="rullino.mp4" href="#">Scarica MP4</a>
-            <button class="ghost" id="bShare" hidden>Condividi…</button>
-          </div>
-          <p class="note">Il file è stato creato su questo dispositivo. «Condividi» lo passa all'app che scegli tu.</p>
-        </div>
       </div>
-    </div>
+      </div>
+
+      <div class="cta-bar">
+        <div class="sum"><b id="sumLen">0:00</b><span id="sumInfo"></span></div>
+        <button class="main" id="bMake"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5" class="fill"/></svg>Crea il video</button>
+      </div>
+    </aside>
   </section>
 </main>
 
 <div class="busy" id="busy" hidden role="dialog" aria-modal="true" aria-labelledby="busyTitle">
   <div class="busy-box">
-    <h2 id="busyTitle">Sto sviluppando il rullino…</h2>
+    <div class="busy-screen" id="busyScreen"><canvas id="busyCv" width="480" height="270"></canvas><div class="reel-spin" aria-hidden="true"></div></div>
+    <h2 id="busyTitle">Sviluppo il rullino…</h2>
     <div class="bar"><i id="busyBar"></i></div>
-    <p id="busyText">Preparazione</p>
-    <button class="ghost" id="bCancel">Annulla</button>
+    <p id="busyText" aria-live="polite">Preparazione</p>
+    <button class="ghost small" id="bCancel">Annulla</button>
   </div>
 </div>
+
+<dialog id="resultDlg" aria-labelledby="resultTitle">
+  <form method="dialog">
+    <h2 id="resultTitle" tabindex="-1" autofocus>Il tuo film è pronto</h2>
+    <video id="out" controls playsinline></video>
+    <p class="note" id="resultInfo"></p>
+    <div class="row">
+      <a class="btn main" id="bDownload" download="rullino.mp4" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>Scarica MP4</a>
+      <button type="button" class="ghost" id="bShare" hidden>Condividi…</button>
+      <button class="ghost" value="close">Modifica ancora</button>
+    </div>
+    <p class="note small-print">Creato su questo dispositivo, senza upload. Il file resta tuo finché non lo condividi tu.</p>
+  </form>
+</dialog>
 
 <dialog id="consentDlg" aria-labelledby="consentTitle">
   <form method="dialog">
@@ -170,7 +248,7 @@
     <p class="dest" id="consentDest"></p>
     <ul id="consentWhat"></ul>
     <div class="consent-thumbs" id="consentThumbs"></div>
-    <label class="check" id="consentRememberRow"><input type="checkbox" id="consentRemember"> Non chiedere più fino alla chiusura della pagina <small>(solo AI locali)</small></label>
+    <label class="switch" id="consentRememberRow"><input type="checkbox" id="consentRemember"><span></span>Non chiedere più fino alla chiusura della pagina<small>solo AI locali</small></label>
     <div class="row end">
       <button value="no" class="ghost">Annulla</button>
       <button value="yes" class="main" id="consentYes">Invia</button>
@@ -184,17 +262,18 @@
     <div class="state" id="privacyState"></div>
     <ul class="facts">
       <li>Foto, video e musica sono letti dal browser con l'accesso ai file che concedi tu. Non vengono caricati da nessuna parte.</li>
-      <li>Analisi della nitidezza, doppioni, montaggio, musica e codifica MP4 avvengono su questo dispositivo.</li>
-      <li>L'app non usa cookie, statistiche, font o librerie esterne. La politica di sicurezza della pagina blocca ogni connessione che non sia verso l'AI che hai scelto.</li>
+      <li>Analisi di nitidezza e doppioni, decodifica HEIC, montaggio, musica e codifica MP4 avvengono su questo dispositivo.</li>
+      <li>Nessun cookie, statistica, font o libreria esterna. La politica di sicurezza della pagina blocca ogni connessione che non sia verso l'AI che hai scelto.</li>
       <li>Se accendi un'AI, prima di ogni invio vedi destinazione e contenuto. Si inviano solo miniature ricodificate (senza EXIF né GPS) e le date dei giorni.</li>
       <li>Le chiavi API restano in memoria e spariscono alla chiusura, a meno che tu scelga di ricordarle su questo dispositivo.</li>
     </ul>
     <h3>Registro degli invii di questa sessione</h3>
     <ol class="log" id="privacyLog"><li class="none">Nessun dato è uscito dal dispositivo.</li></ol>
-    <div class="row end"><button class="ghost" id="bForget" value="forget">Dimentica impostazioni e chiavi</button><button class="main" value="ok">Chiudi</button></div>
+    <div class="row end"><button class="ghost" value="forget">Dimentica impostazioni e chiavi</button><button class="main" value="ok">Chiudi</button></div>
   </form>
 </dialog>
 
+<div class="dropveil" aria-hidden="true"><div>Lascia qui foto e video</div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="files" accept="image/*,video/*,.heic,.heif,.mov" multiple hidden>
 <script type="module" src="js/app.js"></script>

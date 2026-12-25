@@ -4,7 +4,8 @@ import { localScore } from './media.js';
 export const STYLES = {
   cinema:   { trans: ['fade', 'fade', 'zoom'], T: 1.0, title: 'italic 600 {s}px "Playfair Display", serif', bars: true, frame: false, zoom: .12 },
   dinamico: { trans: ['slide', 'zoom', 'wipe', 'slideUp'], T: .45, title: '400 {s}px "Archivo Black", sans-serif', bars: false, frame: false, zoom: .2 },
-  ricordi:  { trans: ['fade', 'slide'], T: .8, title: '600 {s}px Caveat, cursive', bars: false, frame: true, zoom: .06 }
+  ricordi:  { trans: ['fade', 'slide'], T: .8, title: '600 {s}px Caveat, cursive', bars: false, frame: true, zoom: .06 },
+  super8:   { trans: ['flash', 'fade', 'flash'], T: .35, title: '400 {s}px "Archivo Black", sans-serif', bars: false, frame: false, zoom: .1, film: true }
 };
 
 export const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -115,6 +116,7 @@ function drawSeg(cx, seg, src, t, P) {
     else if (seg.trans === 'slideUp') cx.translate(0, H * (1 - e));
     else if (seg.trans === 'wipe') { cx.beginPath(); cx.arc(W / 2, H / 2, Math.hypot(W, H) / 2 * e, 0, 7); cx.clip(); }
   }
+  if (P.st.film) { const j = Math.sin(t * 41.3) * U * .0025, k = Math.cos(t * 29.7) * U * .002; cx.translate(j, k); }
   if (seg.kind === 'title') {
     if (src) {
       cx.save(); cx.filter = `blur(${Math.round(U / 45)}px) brightness(.45)`;
@@ -146,13 +148,55 @@ function drawSeg(cx, seg, src, t, P) {
       }
     }
   }
+  if (seg.trans === 'flash' && seg.start > 0 && inP < 1) { cx.globalAlpha = 1; cx.fillStyle = `rgba(255,244,230,${(1 - inP) * .85})`; cx.fillRect(-W, -H, W * 3, H * 3); }
   cx.restore();
+}
+
+/* ---------- effetto pellicola (stile Super 8) ---------- */
+let noise = null;
+function grain() {
+  if (noise) return noise;
+  noise = document.createElement('canvas'); noise.width = noise.height = 160;
+  const g = noise.getContext('2d'), d = g.createImageData(160, 160);
+  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+  g.putImageData(d, 0, 0);
+  return noise;
+}
+function filmLook(cx, t, P) {
+  const W = cx.canvas.width, H = cx.canvas.height, U = Math.min(W, H);
+  cx.save();
+  cx.globalCompositeOperation = 'soft-light'; cx.fillStyle = 'rgba(255,160,80,.35)'; cx.fillRect(0, 0, W, H);
+  const leak = Math.max(0, Math.sin(t * .9) * Math.sin(t * .37));
+  if (leak > .2) {
+    cx.globalCompositeOperation = 'screen';
+    const lx = W * (.85 + .1 * Math.sin(t * .5)), g = cx.createRadialGradient(lx, H * .2, 0, lx, H * .2, W * .6);
+    g.addColorStop(0, `rgba(255,120,60,${(leak - .2) * .55})`); g.addColorStop(1, 'rgba(255,120,60,0)');
+    cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+  }
+  cx.globalCompositeOperation = 'source-over';
+  const v = cx.createRadialGradient(W / 2, H / 2, U * .35, W / 2, H / 2, Math.hypot(W, H) * .62);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)');
+  cx.fillStyle = v; cx.fillRect(0, 0, W, H);
+  cx.globalCompositeOperation = 'overlay'; cx.globalAlpha = .22;
+  const n = grain(), f = Math.floor(t * 24);
+  const pat = cx.createPattern(n, 'repeat');
+  pat.setTransform(new DOMMatrix([U / 500, 0, 0, U / 500, (f * 53) % 160, (f * 97) % 160]));
+  cx.fillStyle = pat; cx.fillRect(0, 0, W, H);
+  cx.restore();
+  const seg = activeSegs(P, t).filter(s => s.it && s.kind !== 'title').pop();
+  if (seg) {
+    const d = seg.it.date, txt = `'${String(d.getFullYear()).slice(2)}  ${d.getMonth() + 1}  ${d.getDate()}`;
+    cx.save(); cx.font = `700 ${Math.round(U * .042)}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
+    cx.textAlign = 'right'; cx.textBaseline = 'alphabetic'; cx.fillStyle = '#ff9a3c'; cx.shadowColor = 'rgba(255,110,30,.9)'; cx.shadowBlur = U * .012;
+    cx.fillText(txt, W - U * .06, H - U * .06); cx.restore();
+  }
 }
 
 export function drawFrame(cx, t, P, srcs) {
   const W = cx.canvas.width, H = cx.canvas.height;
   cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
   for (const seg of activeSegs(P, t)) drawSeg(cx, seg, srcs.get(seg), t, P);
+  if (P.st.film) filmLook(cx, t, P);
   if (P.st.bars) { const b = H * (W > H ? .075 : .05); cx.fillStyle = '#000'; cx.fillRect(0, 0, W, b); cx.fillRect(0, H - b, W, b); }
   const end = P.total - 1.4;
   if (t > end) { cx.fillStyle = `rgba(0,0,0,${clamp((t - end) / 1.2)})`; cx.fillRect(0, 0, W, H); }

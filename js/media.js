@@ -1,6 +1,7 @@
 // Lettura dei file, date di scatto, miniature e analisi locale (nitidezza, doppioni, punto d'interesse).
 // Niente di quanto qui sotto usa la rete.
 import { Input, BlobSource, ALL_FORMATS, CanvasSink, AudioBufferSink } from '../vendor/mediabunny.min.mjs';
+import { isHeic, heicToJpeg } from './heic.js';
 
 const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|3gp)$/i;
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp|heic|heif)$/i;
@@ -43,16 +44,34 @@ function tiffDate(v, t) {
   return null;
 }
 
+// HEIC/HEIF: il blocco EXIF è un elemento dentro il contenitore ISOBMFF.
+// Cerca "Exif\0\0" seguito da un'intestazione TIFF all'inizio e alla fine del file.
+async function heifExifDate(file) {
+  const parts = [[0, Math.min(file.size, 1 << 20)], [Math.max(0, file.size - (1 << 19)), file.size]];
+  for (const [a, b] of parts) {
+    const buf = await file.slice(a, b).arrayBuffer(), u = new Uint8Array(buf), v = new DataView(buf);
+    for (let i = 0; i < u.length - 12; i++) {
+      if (u[i] === 0x45 && u[i + 1] === 0x78 && u[i + 2] === 0x69 && u[i + 3] === 0x66 && u[i + 4] === 0 && u[i + 5] === 0) {
+        const t = i + 6;
+        if ((u[t] === 0x49 && u[t + 1] === 0x49) || (u[t] === 0x4D && u[t + 1] === 0x4D)) { const d = tiffDate(v, t); if (d) return d; }
+      }
+    }
+  }
+  return null;
+}
+
 /* ---------- import ---------- */
 let seq = 0;
 export async function importFile(file, maxThumb = 240) {
   const it = { id: 'm' + (++seq), name: file.name, file, kind: isVideo(file) ? 'video' : 'photo', include: true, flags: [] };
   if (it.kind === 'photo') {
     let date = null;
-    try { date = exifDate(await file.slice(0, 256 * 1024).arrayBuffer()); } catch {}
+    const heic = isHeic(file);
+    try { date = heic ? await heifExifDate(file) : exifDate(await file.slice(0, 256 * 1024).arrayBuffer()); } catch {}
     it.date = date || new Date(file.lastModified);
     it.dateSource = date ? 'EXIF' : 'file';
-    const bmp = await createImageBitmap(file); // rispetta l'orientamento EXIF
+    if (heic) { const j = await heicToJpeg(file); it.src = j.blob; it.heic = true; }
+    const bmp = await createImageBitmap(it.src || file); // rispetta l'orientamento EXIF
     it.w = bmp.width; it.h = bmp.height;
     it.thumb = toCanvas(bmp, maxThumb);
     bmp.close();
@@ -160,7 +179,7 @@ export function photoBitmap(it, maxDim) {
   if (cache.has(key)) { const p = cache.get(key); cache.delete(key); cache.set(key, p); return p; }
   const p = (async () => {
     const k = Math.min(1, maxDim / Math.max(it.w, it.h));
-    return createImageBitmap(it.file, k < 1 ? { resizeWidth: Math.round(it.w * k), resizeHeight: Math.round(it.h * k), resizeQuality: 'high' } : {});
+    return createImageBitmap(it.src || it.file, k < 1 ? { resizeWidth: Math.round(it.w * k), resizeHeight: Math.round(it.h * k), resizeQuality: 'high' } : {});
   })();
   cache.set(key, p);
   while (cache.size > 10) { const [k0, p0] = cache.entries().next().value; cache.delete(k0); p0.then(b => b.close()).catch(() => {}); }
