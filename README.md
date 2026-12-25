@@ -42,7 +42,7 @@ Vedi [PRIVACY.md](PRIVACY.md). In sintesi:
 - chiavi API solo in memoria, a meno che tu scelga di ricordarle.
 
 ## Usarlo
-- **Online:** dopo il deploy su GitHub Pages, all'indirizzo `https://<utente>.github.io/rullino/`.
+- **Online:** dopo il deploy su GitHub Pages, all'indirizzo `https://claudioaccolito.github.io/movie/`.
 - **In locale** (utile anche per le AI locali su Safari):
   ```sh
   python3 -m http.server 8000
