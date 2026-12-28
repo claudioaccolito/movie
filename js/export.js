@@ -35,7 +35,7 @@ export async function makeVideo(cv, P, o, { onProgress, signal }) {
   const maxDim = Math.round(Math.max(W, H) * 1.25);
   const readers = new Map(); // seg -> { gen, last, input }
   const nF = Math.ceil(P.total * FPS);
-  const t0 = performance.now();
+  const t0 = performance.now(), skipped = new Set();
   try {
     for (let i = 0; i < nF; i++) {
       if (signal?.aborted) throw new DOMException('annullato', 'AbortError');
@@ -44,21 +44,22 @@ export async function makeVideo(cv, P, o, { onProgress, signal }) {
         if (seg.kind === 'video') {
           let r = readers.get(seg);
           if (!r) {
-            const { sink, input } = await openVideoReader(seg.it, maxDim);
+            let sink, input;
+            try { ({ sink, input } = await openVideoReader(seg.it, maxDim)); } catch { skipped.add(seg.it); }
             const ts = [];
             for (let k = i; k < nF && k / FPS < seg.start + seg.dur; k++) ts.push(seg.vStart + Math.min(k / FPS - seg.start, seg.it.dur - .05));
-            r = { gen: sink.canvasesAtTimestamps(ts), last: null, input };
+            r = { gen: sink?.canvasesAtTimestamps(ts), last: null, input };
             readers.set(seg, r);
           }
-          const nx = await r.gen.next();
-          if (nx.value) r.last = nx.value.canvas;
+          // se un video si interrompe, resta l'ultimo fotogramma buono e il film continua
+          if (r.gen) try { const nx = await r.gen.next(); if (nx.value) r.last = nx.value.canvas; } catch { r.gen = null; skipped.add(seg.it); }
           srcs.set(seg, r.last || seg.it.thumb);
         } else {
           const it = seg.it;
           srcs.set(seg, it ? (it.kind === 'photo' ? await photoBitmap(it, maxDim) : it.thumb) : null);
         }
       }
-      for (const [seg, r] of readers) if (!act.includes(seg)) { r.gen.return(); r.input.dispose?.(); readers.delete(seg); }
+      for (const [seg, r] of readers) if (!act.includes(seg)) { try { r.gen?.return(); r.input?.dispose?.(); } catch {} readers.delete(seg); }
       drawFrame(cx, t, P, srcs);
       await vsrc.add(t, 1 / FPS);
       if (i % 5 === 0) {
@@ -72,10 +73,11 @@ export async function makeVideo(cv, P, o, { onProgress, signal }) {
     try { await output.cancel(); } catch {}
     throw e;
   } finally {
-    for (const r of readers.values()) { try { r.gen.return(); r.input.dispose?.(); } catch {} }
+    for (const r of readers.values()) { try { r.gen?.return(); r.input?.dispose?.(); } catch {} }
   }
   const blob = new Blob([output.target.buffer], { type: 'video/mp4' });
-  return { blob, vcodec, acodec: asrc ? acodec : null, W, H, secs: P.total, audioDropped: !!(audio && !acodec) };
+  for (const s of P.segs) if (s.it?.broken) skipped.add(s.it);
+  return { blob, skipped: skipped.size, vcodec, acodec: asrc ? acodec : null, W, H, secs: P.total, audioDropped: !!(audio && !acodec) };
 }
 
 export const fmtSec = s => s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;

@@ -1,4 +1,4 @@
-import { importFile, isImage, isVideo, markQuality, aiThumb, photoBitmap, dropBitmaps, localScore } from './media.js';
+import { importFile, isImage, isVideo, markQuality, aiThumb, photoBitmap, readyBitmap, dropBitmaps, localScore } from './media.js';
 import { plan, selectItems, drawFrame, activeSegs, dayKey, fmtDay, rangeText } from './render.js';
 import { MOODS, genMusic, buildAudio, decodeUserTrack, estimateBpm } from './music.js';
 import { makeVideo, codecSupport, fmtSec } from './export.js';
@@ -168,13 +168,13 @@ function sizeCanvas() {
   const k = .5;
   if (cv.width !== Math.round(w * k)) { cv.width = Math.round(w * k); cv.height = Math.round(h * k); }
   $('stage').style.aspectRatio = `${w}/${h}`;
-  $('stage').style.height = w >= h ? 'auto' : '100%'; $('stage').style.width = w >= h ? '100%' : 'auto';
+  $('stage').style.setProperty('--ar', w / h);
 }
-const ready = new Map();  // it.id -> ImageBitmap già pronta per l'anteprima
 const vids = new Map();   // it.id -> <video>
 function bmpFor(it) {
-  if (ready.has(it.id)) return ready.get(it.id);
-  photoBitmap(it, 1280).then(b => { ready.set(it.id, b); if (!S.playing) drawAt(S.t); }).catch(() => {});
+  const b = readyBitmap(it, 1280);
+  if (b || it.broken) return b || it.thumb;
+  photoBitmap(it, 1280);
   return it.thumb;
 }
 function videoEl(it) {
@@ -196,7 +196,11 @@ function srcsAt(t, live) {
       if (live) { if (v.paused || Math.abs(v.currentTime - want) > .3) { v.currentTime = want; v.play().catch(() => {}); } }
       else if (Math.abs(v.currentTime - want) > .04) v.currentTime = want;
       m.set(seg, v.readyState >= 2 ? v : seg.it.thumb);
-    } else m.set(seg, seg.it.kind === 'photo' ? bmpFor(seg.it) : seg.it.thumb);
+    } else {
+      const b = seg.it.kind === 'photo' ? bmpFor(seg.it) : seg.it.thumb;
+      if (!live && b === seg.it.thumb && seg.it.kind === 'photo' && !seg.it.broken) photoBitmap(seg.it, 1280).then(() => { if (!S.playing && S.t === t) drawAt(t, true); });
+      m.set(seg, b);
+    }
   }
   // pre-carica i prossimi scatti
   for (const seg of P.segs) if (seg.start > t && seg.start < t + 6 && seg.it?.kind === 'photo') bmpFor(seg.it);
@@ -204,7 +208,7 @@ function srcsAt(t, live) {
 }
 function drawAt(t, quiet) {
   if (!P) { cx.fillStyle = '#000'; cx.fillRect(0, 0, cv.width, cv.height); return; }
-  S.t = Math.min(t, P.total);
+  S.t = Math.min(t, Math.max(0, P.total - .4));
   drawFrame(cx, S.t, P, srcsAt(S.t, S.playing));
   ambient();
   if (!quiet || S.playing) {
@@ -291,6 +295,37 @@ function stopPreview() {
 }
 function setPlayIcon(on) { $('playIcon').setAttribute('d', on ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M8 5l11 7-11 7z'); $('bPlay').setAttribute('aria-label', on ? 'Ferma anteprima' : 'Riproduci anteprima'); }
 $('bPlay').addEventListener('click', preview);
+
+/* Schermo intero: tutta l'anteprima con i comandi. Dove manca l'API si allarga nella pagina. */
+const viewer = document.querySelector('.viewer');
+const isFull = () => document.fullscreenElement === viewer || viewer.classList.contains('full');
+async function toggleFull() {
+  if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
+  if (viewer.classList.contains('full')) { viewer.classList.remove('full'); syncFull(); return; }
+  try {
+    await viewer.requestFullscreen({ navigationUI: 'hide' });
+    const [w, h] = dims();
+    if (w !== h) screen.orientation?.lock?.(w > h ? 'landscape' : 'portrait').catch(() => {});
+  } catch { viewer.classList.add('full'); syncFull(); }
+}
+let idleT;
+function wake() {
+  viewer.classList.remove('idle'); clearTimeout(idleT);
+  if (isFull()) idleT = setTimeout(() => { if (S.playing) viewer.classList.add('idle'); }, 2500);
+}
+function syncFull() {
+  const on = isFull();
+  document.body.classList.toggle('noscroll', on);
+  $('bFull').setAttribute('aria-label', on ? 'Esci da schermo intero' : 'Schermo intero');
+  if (!on) screen.orientation?.unlock?.();
+  wake();
+}
+document.addEventListener('fullscreenchange', syncFull);
+viewer.addEventListener('pointerdown', wake); viewer.addEventListener('pointermove', wake);
+$('bFull').addEventListener('click', toggleFull);
+$('stage').addEventListener('click', () => { preview(); wake(); });
+$('stage').addEventListener('dblclick', toggleFull);
+addEventListener('keydown', e => { if (e.key === 'Escape' && viewer.classList.contains('full')) toggleFull(); });
 
 /* ---------- impostazioni ---------- */
 const fmtNum = v => String(v).replace('.', ',');
@@ -390,6 +425,8 @@ $('bMake').addEventListener('click', async () => {
   stopPreview();
   if (!replan()) { toast('Includi almeno un file'); return; }
   stopListen();
+  for (const i of S.items) i.broken = false;
+  audioCache = { key: '', p: null }; dropBitmaps(); // libera memoria per la codifica
   await document.fonts.ready;
   const ctl = busy('Sviluppo il rullino…');
   let lock = null;
@@ -409,14 +446,14 @@ $('bMake').addEventListener('click', async () => {
     const name = (opts().title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'rullino') + '.mp4';
     $('bDownload').href = lastUrl; $('bDownload').download = name;
     $('out').src = lastUrl;
-    $('resultInfo').textContent = `${fmtSec(r.secs)} · ${r.W}×${r.H} · ${r.vcodec === 'av1' ? 'AV1' : 'H.264'}${r.acodec ? ' + ' + r.acodec.toUpperCase() : ''} · ${(r.blob.size / 1048576).toFixed(1)} MB` + (r.audioDropped ? ' · senza audio: il browser non sa codificarlo' : '') + (r.acodec === 'opus' ? ' · audio Opus: se un vecchio lettore non lo suona, crea il video con Chrome o Safari (AAC)' : '');
+    $('resultInfo').textContent = `${fmtSec(r.secs)} · ${r.W}×${r.H} · ${r.vcodec === 'av1' ? 'AV1' : 'H.264'}${r.acodec ? ' + ' + r.acodec.toUpperCase() : ''} · ${(r.blob.size / 1048576).toFixed(1)} MB` + (r.skipped ? ` · ${r.skipped} file usati a qualità ridotta` : '') + (r.audioDropped ? ' · senza audio: il browser non sa codificarlo' : '') + (r.acodec === 'opus' ? ' · audio Opus: se un vecchio lettore non lo suona, crea il video con Chrome o Safari (AAC)' : '');
     $('bShare').hidden = !(navigator.canShare && navigator.canShare({ files: [new File([r.blob], name, { type: 'video/mp4' })] }));
     ctl.done();
     $('resultDlg').showModal();
   } catch (e) {
     toast(e.name === 'AbortError' ? 'Creazione annullata' : 'Errore: ' + (e.message || e), 6000);
   } finally {
-    ctl.done(); lock?.release?.().catch(() => {}); dropBitmaps(); ready.clear();
+    ctl.done(); lock?.release?.().catch(() => {}); dropBitmaps(); drawAt(S.t);
   }
 });
 $('resultDlg').addEventListener('close', () => $('out').pause());
@@ -603,7 +640,7 @@ $('bPick').addEventListener('click', pick);
 $('bAdd').addEventListener('click', pick);
 $('files').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
 $('bClear').addEventListener('click', () => {
-  stopPreview(); S.items = []; S.captions = {}; S.result = null; ready.clear(); dropBitmaps();
+  stopPreview(); S.items = []; S.captions = {}; S.result = null; dropBitmaps();
   for (const v of vids.values()) URL.revokeObjectURL(v.src); vids.clear();
   if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; }
   $('out').removeAttribute('src'); $('title').value = ''; $('subtitle').value = '';

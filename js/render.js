@@ -60,6 +60,23 @@ export const activeSegs = (P, t) => P.segs.filter(s => t >= s.start && t < s.sta
 function cover(sw, sh, w, h) { const k = Math.max(w / sw, h / sh); return [sw * k, sh * k]; }
 function contain(sw, sh, w, h) { const k = Math.min(w / sw, h / sh); return [sw * k, sh * k]; }
 
+// Sfondo sfocato calcolato in piccolo e ingrandito: costa pochissimo anche su un telefono.
+// Per le foto si calcola una volta sola.
+const blurs = new WeakMap();
+let vblur = null;
+function blurred(src, ar, dark) {
+  const still = typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap;
+  const hit = still && blurs.get(src);
+  if (hit && hit.dark === dark) return hit.c;
+  const c = still ? document.createElement('canvas') : (vblur ||= document.createElement('canvas'));
+  c.width = ar > 1 ? 128 : Math.round(128 * ar); c.height = ar > 1 ? Math.round(128 / ar) : 128;
+  const g = c.getContext('2d'), m = 8;
+  g.filter = `blur(4px) brightness(${dark}) saturate(1.2)`;
+  g.drawImage(src, -m, -m, c.width + m * 2, c.height + m * 2);
+  if (still) blurs.set(src, { c, dark });
+  return c;
+}
+
 function drawMedia(cx, seg, src, p, P) {
   const W = cx.canvas.width, H = cx.canvas.height, it = seg.it;
   const sw = it.w, sh = it.h;
@@ -69,8 +86,8 @@ function drawMedia(cx, seg, src, p, P) {
   const z = P.st.zoom, s = 1 + (rnd > .4 ? z * ease(p) : z * (1 - ease(p)));
   if (mismatch) {
     const [bw, bh] = cover(sw, sh, W, H);
-    cx.save(); cx.filter = `blur(${Math.round(Math.min(W, H) / 30)}px) brightness(.5) saturate(1.2)`;
-    cx.drawImage(src, (W - bw * 1.15) / 2, (H - bh * 1.15) / 2, bw * 1.15, bh * 1.15); cx.restore();
+    cx.save(); cx.imageSmoothingQuality = 'high';
+    cx.drawImage(blurred(src, sw / sh, .5), (W - bw * 1.15) / 2, (H - bh * 1.15) / 2, bw * 1.15, bh * 1.15); cx.restore();
     const [cw, ch] = contain(sw, sh, W * (P.st.frame ? .8 : 1), H * (P.st.frame ? .76 : 1));
     cx.save(); cx.translate(W / 2, H / 2);
     const s2 = 1 + (s - 1) * .4; cx.scale(s2, s2);
@@ -119,9 +136,9 @@ function drawSeg(cx, seg, src, t, P) {
   if (P.st.film) { const j = Math.sin(t * 41.3) * U * .0025, k = Math.cos(t * 29.7) * U * .002; cx.translate(j, k); }
   if (seg.kind === 'title') {
     if (src) {
-      cx.save(); cx.filter = `blur(${Math.round(U / 45)}px) brightness(.45)`;
+      cx.save(); cx.imageSmoothingQuality = 'high';
       const [bw, bh] = cover(seg.it.w, seg.it.h, W, H), s = 1.1 + .08 * p;
-      cx.drawImage(src, (W - bw * s) / 2, (H - bh * s) / 2, bw * s, bh * s); cx.restore();
+      cx.drawImage(blurred(src, seg.it.w / seg.it.h, .45), (W - bw * s) / 2, (H - bh * s) / 2, bw * s, bh * s); cx.restore();
     } else { cx.fillStyle = '#0d0b0d'; cx.fillRect(0, 0, W, H); }
     const a = clamp((lt - .3) / .9), base = cx.globalAlpha;
     cx.globalAlpha = base * a;

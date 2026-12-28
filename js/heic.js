@@ -31,7 +31,8 @@ export async function heicToJpeg(file, maxDim = 2560) {
   const W = src.width, H = src.height, k = Math.min(1, maxDim / Math.max(W, H));
   const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-  src.close?.();
+  src.close?.(); if (src.getContext) src.width = src.height = 0;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
-  return { blob, w: W, h: H };
+  if (!blob) throw new Error('memoria insufficiente');
+  return { blob, w: W, h: H, canvas: c };
 }

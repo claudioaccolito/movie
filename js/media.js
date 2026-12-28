@@ -61,6 +61,23 @@ async function heifExifDate(file) {
 }
 
 /* ---------- import ---------- */
+const WORK = 2400; // lato lungo della copia di lavoro: basta per 1080p con lo zoom
+async function workCopy(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file); } // rispetta l'orientamento EXIF
+  catch { await new Promise(r => setTimeout(r, 300)); bmp = await createImageBitmap(file); }
+  const w = bmp.width, h = bmp.height, k = Math.min(1, WORK / Math.max(w, h));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * k); canvas.height = Math.round(h * k);
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .9));
+  if (!blob) throw new Error('memoria insufficiente');
+  return { blob, w, h, canvas };
+}
+
 let seq = 0;
 export async function importFile(file, maxThumb = 240) {
   const it = { id: 'm' + (++seq), name: file.name, file, kind: isVideo(file) ? 'video' : 'photo', include: true, flags: [] };
@@ -70,11 +87,12 @@ export async function importFile(file, maxThumb = 240) {
     try { date = heic ? await heifExifDate(file) : exifDate(await file.slice(0, 256 * 1024).arrayBuffer()); } catch {}
     it.date = date || new Date(file.lastModified);
     it.dateSource = date ? 'EXIF' : 'file';
-    if (heic) { const j = await heicToJpeg(file); it.src = j.blob; it.heic = true; }
-    const bmp = await createImageBitmap(it.src || file); // rispetta l'orientamento EXIF
-    it.w = bmp.width; it.h = bmp.height;
-    it.thumb = toCanvas(bmp, maxThumb);
-    bmp.close();
+    // Copia di lavoro in memoria, ridotta: l'originale si apre una volta sola. Su Android i file
+    // della galleria possono diventare illeggibili dopo un po', e decodificare 50 MP costa caro.
+    const { blob, w, h, canvas } = heic ? await heicToJpeg(file, WORK) : await workCopy(file);
+    it.src = blob; it.w = w; it.h = h;
+    it.thumb = toCanvas(canvas, maxThumb);
+    canvas.width = canvas.height = 0; // libera subito la memoria
   } else {
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
     const track = await input.getPrimaryVideoTrack();
@@ -173,19 +191,31 @@ export function localScore(it) {
 }
 
 /* ---------- fotogrammi a piena risoluzione, su richiesta ---------- */
-const cache = new Map(); // id -> Promise<ImageBitmap>
+const cache = new Map(); // chiave -> Promise<ImageBitmap>
+const live = new Map();  // chiave -> ImageBitmap pronta e ancora aperta
+function drop(key, p) { live.delete(key); p.then(b => b.close?.()).catch(() => {}); }
+// Immagine già pronta, oppure null. Non restituisce mai un'immagine già liberata.
+export const readyBitmap = (it, maxDim) => live.get(it.id + '@' + maxDim) || null;
 export function photoBitmap(it, maxDim) {
   const key = it.id + '@' + maxDim;
   if (cache.has(key)) { const p = cache.get(key); cache.delete(key); cache.set(key, p); return p; }
   const p = (async () => {
     const k = Math.min(1, maxDim / Math.max(it.w, it.h));
-    return createImageBitmap(it.src || it.file, k < 1 ? { resizeWidth: Math.round(it.w * k), resizeHeight: Math.round(it.h * k), resizeQuality: 'high' } : {});
+    const size = k < 1 ? { resizeWidth: Math.round(it.w * k), resizeHeight: Math.round(it.h * k), resizeQuality: 'medium' } : {};
+    let b;
+    try { b = await createImageBitmap(it.src, size); }
+    catch {
+      await new Promise(r => setTimeout(r, 200));
+      try { b = await createImageBitmap(it.src); } catch { it.broken = true; return it.thumb; } // mai fermare tutto per una foto
+    }
+    if (cache.get(key) === p) live.set(key, b);
+    return b;
   })();
   cache.set(key, p);
-  while (cache.size > 10) { const [k0, p0] = cache.entries().next().value; cache.delete(k0); p0.then(b => b.close()).catch(() => {}); }
+  while (cache.size > 10) { const [k0, p0] = cache.entries().next().value; cache.delete(k0); drop(k0, p0); }
   return p;
 }
-export function dropBitmaps() { for (const p of cache.values()) p.then(b => b.close()).catch(() => {}); cache.clear(); }
+export function dropBitmaps() { for (const [k, p] of cache) drop(k, p); cache.clear(); }
 
 // Lettore sequenziale di fotogrammi di un video per l'esportazione.
 export async function openVideoReader(it, maxDim) {
