@@ -265,6 +265,12 @@ label{display:block}
 @keyframes eq{to{clip-path:polygon(0 40%,8% 60%,16% 20%,24% 50%,32% 15%,40% 55%,48% 30%,56% 60%,64% 10%,72% 50%,80% 25%,88% 55%,100% 35%,100% 100%,0 100%)}}
 .mood:has(input:focus-visible){outline:3px solid var(--red)}
 #genRow .ghost{margin-bottom:10px}
+#bListen .i-stop{display:none}
+#bListen.on{border-color:var(--red);color:var(--red-ink)}
+#bListen.on .i-play{display:none}#bListen.on .i-stop{display:inline;fill:currentColor}
+#bListen.loading svg,.play.loading svg{animation:breathe 1s ease-in-out infinite}
+.play.loading{box-shadow:0 0 0 4px color-mix(in srgb,var(--amber) 50%,transparent)}
+@keyframes breathe{50%{opacity:.35}}
 .drop-audio{display:block;position:relative;border:2px dashed var(--line);border-radius:16px;padding:22px;text-align:center;margin-bottom:16px;cursor:pointer;font-weight:600}
 .drop-audio:hover{border-color:var(--red)}
 .drop-audio input{position:absolute;inset:0;opacity:0;cursor:pointer}
@@ -378,18 +384,23 @@ body.dragging .dropveil{opacity:1}
   .trust{justify-content:center;margin-top:24px}
   .steps,.vault-grid{grid-template-columns:1fr}
   .editor{display:block;height:auto;padding:0;--toast-lift:84px}
-  .darkroom{border-radius:0;overflow:visible}
+  /* sul telefono l'anteprima resta in alto per tutto l'editor, non solo sopra la pellicola */
+  .darkroom{display:contents}
+  .darkroom::before{display:none}
+  .viewer,.film,.film-meta,.film-tip{background-color:var(--film);color:var(--film-ink)}
   .viewer{position:sticky;top:calc(var(--top-h) + env(safe-area-inset-top));z-index:20;background:var(--film);padding:10px 12px 4px}
-  .stage-wrap{flex:none;height:min(34dvh,56vw)}
+  .stage-wrap{flex:none;height:min(28dvh,52vw)}
   .amb{display:none}
-  .transport{padding:8px 0 4px;gap:10px}
-  .play{width:44px;height:44px}
+  .transport{padding:6px 0 2px;gap:10px}
+  .play{width:42px;height:42px}
   .film{padding:12px 14px 8px}
   .film-meta{padding:4px 14px}
   .film-tip{padding:0 14px 14px}
   .panel{border-radius:0;border:0;box-shadow:none;overflow:visible;background:var(--paper)}
   .tabs{position:sticky;top:calc(var(--top-h) + env(safe-area-inset-top) + var(--viewer-h,0px));z-index:15;background:color-mix(in srgb,var(--paper) 92%,transparent);backdrop-filter:blur(12px)}
-  .tabs button{min-height:54px}
+  .tabs{padding:6px 8px}
+  .tabs button{min-height:44px;flex-direction:row;gap:6px;font-size:13px}
+  .tabs button svg{width:18px;height:18px}
   .panes{overflow:visible}
   .pane{padding:20px 16px 8px;min-height:60dvh}
   .cta-bar{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px 12px calc(10px + var(--safe-b)) 18px;background:color-mix(in srgb,var(--card) 90%,transparent);backdrop-filter:blur(14px);box-shadow:0 -8px 30px -12px rgba(0,0,0,.2)}

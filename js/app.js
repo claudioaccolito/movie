@@ -232,24 +232,49 @@ function refreshPreview() {
 }
 $('scrub').addEventListener('input', () => { if (S.playing) stopPreview(); if (P) drawAt($('scrub').value / 1000 * P.total); });
 
-let actx = null, asrc = null, audioJob = 0;
-async function preview() {
+/* Un solo AudioContext, creato e sbloccato dentro il tocco: iPhone e iPad lo esigono. */
+let actx = null, asrc = null, audioJob = 0, audioCache = { key: '', p: null };
+function audioCtx() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state !== 'running') actx.resume().catch(() => {});
+  const b = actx.createBuffer(1, 1, 22050), s = actx.createBufferSource(); // sblocco su iOS
+  s.buffer = b; s.connect(actx.destination); s.start();
+  return actx;
+}
+function audioKey() {
+  const o = opts();
+  return JSON.stringify([P.total, P.segs.map(g => [g.it?.id, +g.start.toFixed(3), +g.dur.toFixed(3), g.vStart]), o.music, o.mood, o.vidAudio, o.duck, o.userTrack?.length]);
+}
+// La colonna sonora dell'anteprima si prepara una volta e si riusa finché il montaggio non cambia.
+function getAudio() {
+  const k = audioKey();
+  if (audioCache.key !== k) audioCache = { key: k, p: buildAudio(P, opts()).catch(() => null) };
+  return audioCache.p;
+}
+function preview() {
   if (S.playing) return stopPreview();
   if (!P) return;
-  await document.fonts.ready;
+  stopListen();
+  const ac = audioCtx();
   S.playing = true; setPlayIcon(true);
   const job = ++audioJob, from = S.t >= P.total - .5 ? 0 : S.t;
-  let ab = null;
-  try {
-    ab = await buildAudio(P, opts());
-  } catch {}
-  if (!S.playing || job !== audioJob) return;
-  actx = new AudioContext();
-  const t0 = actx.currentTime + .05 - from;
-  if (ab) { asrc = actx.createBufferSource(); asrc.buffer = ab; asrc.connect(actx.destination); asrc.start(actx.currentTime + .05, from); }
+  // Le immagini partono subito con l'orologio del sistema; la musica si aggancia appena pronta.
+  let base = performance.now() / 1000 - from, onAudio = false, a0 = 0;
+  const now = () => onAudio ? ac.currentTime - a0 : performance.now() / 1000 - base;
+  if (opts().music !== 'none' || opts().vidAudio) {
+    $('bPlay').classList.add('loading');
+    getAudio().then(ab => {
+      $('bPlay').classList.remove('loading');
+      if (!ab || !S.playing || job !== audioJob) return;
+      const t = now(); if (t >= P.total - .3) return;
+      const s = ac.createBufferSource(); s.buffer = ab; s.connect(ac.destination);
+      const at = ac.currentTime + .06; s.start(at, t + .06);
+      a0 = at - (t + .06); onAudio = true; asrc = s;
+    });
+  }
   const loop = () => {
     if (!S.playing || job !== audioJob) return;
-    const t = actx.currentTime - t0;
+    const t = now();
     if (t >= P.total) { stopPreview(); drawAt(0); return; }
     drawAt(Math.max(0, t));
     requestAnimationFrame(loop);
@@ -257,10 +282,11 @@ async function preview() {
   loop();
 }
 function stopPreview() {
+  $('bPlay').classList.remove('loading');
   if (!S.playing) return;
   S.playing = false; audioJob++; setPlayIcon(false);
-  try { asrc?.stop(); actx?.close(); } catch {}
-  asrc = actx = null;
+  try { asrc?.stop(); } catch {}
+  asrc = null;
   for (const v of vids.values()) v.pause();
 }
 function setPlayIcon(on) { $('playIcon').setAttribute('d', on ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M8 5l11 7-11 7z'); $('bPlay').setAttribute('aria-label', on ? 'Ferma anteprima' : 'Riproduci anteprima'); }
@@ -292,14 +318,33 @@ $('musicFile').addEventListener('change', async () => {
   } catch { S.userTrack = null; S.userBpm = 0; $('musicName').textContent = 'Questo formato audio non è supportato dal browser.'; }
   refreshPreview();
 });
-$('bListen').addEventListener('click', async () => {
-  const b = $('bListen'); b.disabled = true;
+/* Ascolto dell'atmosfera: si ferma e si cambia quando vuoi. */
+let listenSrc = null, listenJob = 0;
+const moodBuf = {};
+function stopListen() {
+  listenJob++;
+  try { listenSrc?.stop(); } catch {}
+  listenSrc = null;
+  $('bListen').classList.remove('on', 'loading');
+  $('bListenTxt').textContent = 'Ascolta 8 secondi';
+}
+async function listen() {
+  const ac = audioCtx(), job = ++listenJob, mood = val('mood');
+  if (S.playing) stopPreview();
+  try { listenSrc?.stop(); } catch {}
+  listenSrc = null;
+  $('bListen').classList.add('on', 'loading'); $('bListenTxt').textContent = 'Ferma';
   try {
-    const buf = await genMusic(8, val('mood')), ac = new AudioContext(), s = ac.createBufferSource();
-    s.buffer = buf; s.connect(ac.destination); s.start(); s.onended = () => ac.close();
-  } catch { toast('Audio non disponibile'); }
-  setTimeout(() => b.disabled = false, 8000);
-});
+    const buf = moodBuf[mood] || (moodBuf[mood] = await genMusic(8, mood));
+    if (job !== listenJob) return;
+    const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start();
+    listenSrc = s; $('bListen').classList.remove('loading');
+    s.onended = () => { if (listenSrc === s) stopListen(); };
+  } catch { stopListen(); toast('Audio non disponibile'); }
+}
+$('bListen').addEventListener('click', () => listenSrc || $('bListen').classList.contains('loading') ? stopListen() : listen());
+// Cambiando atmosfera mentre ascolti, senti subito quella nuova.
+document.querySelector('.moods').addEventListener('change', () => { if ($('bListen').classList.contains('on')) listen(); });
 
 async function checkCodecs() {
   const [w, h] = dims(), sup = await codecSupport(w, h);
@@ -344,6 +389,7 @@ let lastUrl = null;
 $('bMake').addEventListener('click', async () => {
   stopPreview();
   if (!replan()) { toast('Includi almeno un file'); return; }
+  stopListen();
   await document.fonts.ready;
   const ctl = busy('Sviluppo il rullino…');
   let lock = null;
@@ -572,6 +618,8 @@ if (matchMedia('(pointer:coarse)').matches) $('dropHint').textContent = 'dalla g
 addEventListener('keydown', e => { if (e.code === 'Space' && !$('editor').hidden && !e.target.closest('input,select,textarea,button,dialog')) { e.preventDefault(); preview(); } });
 
 let demoStop = null, stillsDone = false;
+// Sui telefoni si parte da 720p: codifica più rapida e meno memoria. Si può sempre cambiare.
+try { if (!localStorage.getItem(LS) && matchMedia('(pointer:coarse)').matches) $('res').value = '720'; } catch {}
 loadPrefs();
 showSliders();
 demoStop = startDemo($('demo'));
